@@ -1,0 +1,29 @@
+# Trial data and per-device configuration stay on the lab PC.
+*.csv
+*.tsv
+*.xls
+*.xlsx
+*.tdms
+*.settings.txt
+*.wec.xml
+*.log
+TestRuns/
+recordings/
+
+# Local credentials, editor state and build products.
+.env
+.env.*
+*.pfx
+*.p12
+*.pem
+*.key
+.vs/
+bin/
+obj/
+__pycache__/
+*.py[cod]
+*.pdb
+*.tmp
+*.zip
+*.exe
+!/WEC_Sensor_Studio.exe
