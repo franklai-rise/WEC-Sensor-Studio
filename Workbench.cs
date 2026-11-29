@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -15,9 +16,18 @@ namespace WecStudio
     internal sealed class FloatMark : Control
     {
         internal FloatMark(){Size=new Size(45,38);Margin=new Padding(0,0,8,0);SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.UserPaint,true);}
-        protected override void OnPaint(PaintEventArgs e){base.OnPaint(e);var g=e.Graphics;float s=Math.Min(Width/45f,Height/38f);g.ScaleTransform(s,s);g.SmoothingMode=SmoothingMode.AntiAlias;
-            using(var p=new Pen(BenchUi.Accent,2.4f)){p.LineJoin=LineJoin.Round;g.DrawLines(p,new[]{new PointF(2,15),new PointF(19,15),new PointF(20,22),new PointF(8,22),new PointF(2,15)});
-                g.DrawLines(p,new[]{new PointF(24,15),new PointF(42,12),new PointF(37,20),new PointF(26,22),new PointF(24,15)});g.DrawLine(p,18,14,24,14);g.DrawEllipse(p,20,11,4,4);g.DrawLine(p,4,28,38,28);}}
+        protected override void OnPaint(PaintEventArgs e){base.OnPaint(e);var g=e.Graphics;float s=Math.Min(Width/45f,Height/38f);g.TranslateTransform(0,(Height-38*s)/2f);g.ScaleTransform(s,s);g.SmoothingMode=SmoothingMode.AntiAlias;DrawMonitor(g);}
+        // One drawing routine serves the header mark, the app icon and the empty-chart placeholder.
+        internal static void DrawMonitor(Graphics g)
+        {
+            // A monitor showing the measured (blue) and derived (amber) traces. Coordinates are in a 45x38 design space.
+            using(var screen=new System.Drawing.Drawing2D.GraphicsPath()){float r=2.5f;var box=new RectangleF(4,3,37,25);
+                screen.AddArc(box.Left,box.Top,r*2,r*2,180,90);screen.AddArc(box.Right-r*2,box.Top,r*2,r*2,270,90);screen.AddArc(box.Right-r*2,box.Bottom-r*2,r*2,r*2,0,90);screen.AddArc(box.Left,box.Bottom-r*2,r*2,r*2,90,90);screen.CloseFigure();
+                using(var b=new SolidBrush(BenchUi.Wash))g.FillPath(b,screen);using(var p=new Pen(BenchUi.Accent,2f))g.DrawPath(p,screen);}
+            using(var p=new Pen(BenchUi.Measured,1.6f)){var pts=new List<PointF>();for(float x=9;x<=36;x+=1.1f)pts.Add(new PointF(x,15.5f+3.4f*(float)Math.Sin((x-9)/27*4*Math.PI)));g.DrawLines(p,pts.ToArray());}
+            using(var p=new Pen(BenchUi.Derived,1.6f)){var pts=new List<PointF>();for(float x=9;x<=36;x+=1.1f)pts.Add(new PointF(x,15.5f+2.6f*(float)Math.Sin((x-9)/27*4*Math.PI+1.1f)));g.DrawLines(p,pts.ToArray());}
+            using(var p=new Pen(BenchUi.Accent,2f)){p.LineJoin=System.Drawing.Drawing2D.LineJoin.Round;g.DrawLine(p,21,28,21,32);g.DrawLine(p,17,32,28,32);}
+        }
     }
 
     internal sealed class Workbench : Form
@@ -25,30 +35,32 @@ namespace WecStudio
         readonly ScopeCanvas scope=new ScopeCanvas();readonly System.Windows.Forms.Timer paintClock=new System.Windows.Forms.Timer();
         readonly Label mode=new Label(),waveNote=new Label(),foot=new Label(),clockLabel=new Label();readonly Label[] latest=new Label[5],metrics=new Label[4];
         readonly ComboBox window=BenchUi.List("6 s","12 s","20 s","40 s","60 s"),layout=BenchUi.List("双列","纵列");
-        readonly TrackBar scrub=new TrackBar();readonly Label scrubValue=new Label();readonly FlowLayoutPanel seekBar=BenchUi.Row();
-        readonly Button test,hardware,open,stop,pause,export,parameters,reviewParams,full,legacy;
+        readonly BenchUi.Seek scrub=new BenchUi.Seek();readonly Label scrubValue=new Label();readonly FlowLayoutPanel seekBar=BenchUi.Row();
+        readonly Button test,hardware,open,stop,pause,export,parameters,reviewParams,full,legacy,themeBtn;
         readonly CheckBox[] checks=new CheckBox[5];readonly ToolTip tips=new ToolTip();readonly int[] windows={6,12,20,40,60};
         BenchHistory history;BenchBinding binding;WaveOptions defaults=new WaveOptions(),opts=new WaveOptions();ScopeFrame frame;
         CancellationTokenSource capturing;SampleSet archiveData;string trialPath,kind="",portText="",outcome="",readError="";string[] busesStatus;
-        readonly object statusLock=new object();bool testWave=true,frozen,dirty=true,calculating,opening,closing,closeAfterStop;int revision;
+        readonly object statusLock=new object();bool testWave=true,frozen,dirty=true,calculating,opening,closing,closeAfterStop,darkTheme=true;int revision;
         internal Workbench(string initial)
         {
-            Text="WEC Sensor Studio 1.2  |  水槽试验工作台";Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);Font=BenchUi.Body;BackColor=BenchUi.Wash;ForeColor=BenchUi.Ink;AutoScaleMode=AutoScaleMode.Dpi;
+            darkTheme=LoadTheme();BenchUi.Apply(darkTheme);
+            Text="WEC Sensor Studio 1.2  |  水槽试验工作台";Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);Font=BenchUi.Body;BackColor=BenchUi.Deep;ForeColor=BenchUi.Ink;AutoScaleMode=AutoScaleMode.Dpi;
             StartPosition=FormStartPosition.CenterScreen;Size=new Size(1210,770);MinimumSize=new Size(950,660);KeyPreview=true;
             var shell=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Margin=Padding.Empty};
             shell.RowStyles.Add(new RowStyle(SizeType.Absolute,64));shell.RowStyles.Add(new RowStyle(SizeType.Percent,100));shell.RowStyles.Add(new RowStyle(SizeType.Absolute,34));Controls.Add(shell);
-            var header=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Padding=new Padding(16,0,14,0),BackColor=BenchUi.Paper,Margin=Padding.Empty};
-            header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));shell.Controls.Add(header,0,0);
+            var header=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,RowCount=1,Padding=new Padding(16,0,14,0),BackColor=BenchUi.Paper,Margin=Padding.Empty};
+            // Brand and state take their natural width first; a spring column absorbs the rest so action buttons are never clipped.
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));shell.Controls.Add(header,0,0);
             var brand=BenchUi.Row();var mark=new FloatMark();mark.Anchor=AnchorStyles.Left;brand.Controls.Add(mark);var name=BenchUi.Text("WEC Sensor Studio",true);name.Font=BenchUi.Brand;brand.Controls.Add(name);header.Controls.Add(brand,0,0);
-            SetupLabel(mode,"未开始",BenchUi.Muted);mode.Padding=new Padding(12,0,0,0);header.Controls.Add(mode,1,0);
-            var controls=BenchUi.Row();controls.Anchor=AnchorStyles.Right;test=Btn("开始测试",StartTest,"startTest",true);hardware=Btn("连接设备…",Connect,"connect");open=Btn("打开记录…",PickFile,"openRecord");stop=Btn("结束试次",StopRun,"stopRun",true);
-            controls.Controls.AddRange(new Control[]{test,hardware,stop,open});header.Controls.Add(controls,2,0);
+            SetupLabel(mode,"未开始",BenchUi.Muted);mode.Dock=DockStyle.None;mode.AutoSize=true;mode.Anchor=AnchorStyles.Left;mode.Margin=new Padding(12,0,12,0);header.Controls.Add(mode,1,0);
+            var controls=BenchUi.Row();controls.Anchor=AnchorStyles.Right;themeBtn=Btn(darkTheme?"浅色模式":"深色模式",ToggleTheme,"themeToggle");test=Btn("开始测试",StartTest,"startTest",true);hardware=Btn("连接设备…",Connect,"connect");open=Btn("打开记录…",PickFile,"openRecord");stop=Btn("结束试次",StopRun,"stopRun",true);
+            controls.Controls.AddRange(new Control[]{themeBtn,test,hardware,stop,open});header.Controls.Add(controls,3,0);
             var body=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty,Padding=new Padding(10,8,10,7)};
             body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,267));body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));shell.Controls.Add(body,0,1);
             var rail=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=5,Margin=new Padding(0,0,7,0),Padding=new Padding(12,9,10,8),BackColor=BenchUi.Paper};
             rail.RowStyles.Add(new RowStyle(SizeType.AutoSize));rail.RowStyles.Add(new RowStyle(SizeType.AutoSize));rail.RowStyles.Add(new RowStyle(SizeType.AutoSize));rail.RowStyles.Add(new RowStyle(SizeType.Percent,100));rail.RowStyles.Add(new RowStyle(SizeType.AutoSize));body.Controls.Add(rail,0,0);
             rail.Controls.Add(Section("信号通道"),0,0);var signals=Pairs();rail.Controls.Add(signals,0,1);
-            for(int i=0;i<5;i++){int id=i;var c=new CheckBox{Text=ScopeFrame.Names[id],Name="line"+i,Checked=scope.VisibleLines[i],AutoSize=true,Anchor=AnchorStyles.Left,Margin=new Padding(0,4,0,4),ForeColor=BenchUi.Ink};
+            for(int i=0;i<5;i++){int id=i;var c=BenchUi.Check(ScopeFrame.Names[id],scope.VisibleLines[i]);c.Name="line"+i;
                 latest[i]=ValueLabel();signals.Controls.Add(c,0,i);signals.Controls.Add(latest[i],1,i);checks[i]=c;c.CheckedChanged+=delegate{scope.VisibleLines[id]=c.Checked;scope.Invalidate();};tips.SetToolTip(c,"显示或隐藏曲线，不改变记录与计算。单位："+ScopeFrame.Units[id]);}
             var values=new TableLayoutPanel{AutoSize=true,Dock=DockStyle.Top,ColumnCount=1,Margin=new Padding(0,14,0,0)};rail.Controls.Add(values,0,2);values.Controls.Add(Section("窗口指标"),0,0);var table=Pairs();values.Controls.Add(table,0,1);
             string[] captions={"平均功率","机械能","角度 RAO","CWR"},hints={"有效配对时段的有符号机械能 / 有效秒数（W）","显示窗口内有效配对的机械能，不是整场累计（J）","规则波末段，转角基频单边幅值 / 入射波幅（rad/m）","同段平均机械功率 / (单位波峰宽波功率 × 装置迎浪宽度)，按百分比显示"};
@@ -59,16 +71,16 @@ namespace WecStudio
             plot.RowStyles.Add(new RowStyle(SizeType.Absolute,48));plot.RowStyles.Add(new RowStyle(SizeType.Percent,100));plot.RowStyles.Add(new RowStyle(SizeType.AutoSize));plot.RowStyles.Add(new RowStyle(SizeType.Absolute,32));body.Controls.Add(plot,1,0);
             var toolbar=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,BackColor=BenchUi.Paper,Margin=new Padding(0,0,0,5),Padding=new Padding(10,0,5,0)};
             toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));plot.Controls.Add(toolbar,0,0);toolbar.Controls.Add(Section("时程曲线"),0,0);
-            var tools=BenchUi.Row();tools.Anchor=AnchorStyles.Right;layout.Width=63;layout.Name="layout";window.Width=64;window.Name="timeWindow";window.SelectedIndex=2;
+            var tools=BenchUi.Row();tools.Anchor=AnchorStyles.Right;layout.Width=78;layout.Name="layout";window.Width=78;window.Name="timeWindow";window.SelectedIndex=2;
             layout.SelectedIndexChanged+=delegate{scope.LayoutMode(layout.SelectedIndex==0);};window.SelectedIndexChanged+=delegate{ChangeWindow();};
             tools.Controls.Add(BenchUi.Text("排版"));tools.Controls.Add(layout);tools.Controls.Add(BenchUi.Text("窗口"));tools.Controls.Add(window);
             pause=Btn("暂停显示",ToggleFreeze,"freeze");export=Btn("导出窗口…",Export,"exportWindow");tools.Controls.Add(pause);tools.Controls.Add(export);toolbar.Controls.Add(tools,1,0);
             scope.Dock=DockStyle.Fill;scope.Margin=Padding.Empty;plot.Controls.Add(scope,0,1);tips.SetToolTip(layout,"拖动曲线标题交换位置；拖动两图间的分隔线调整大小。");tips.SetToolTip(pause,"只冻结屏幕；原始数据仍持续写盘。");
-            seekBar.Controls.Add(BenchUi.Text("回看终点"));scrub.Minimum=0;scrub.Maximum=1000;scrub.Value=1000;scrub.Width=230;scrub.Height=29;scrub.AutoSize=false;scrub.TickStyle=TickStyle.None;scrub.Name="reviewPosition";seekBar.Controls.Add(scrub);
+            seekBar.Controls.Add(BenchUi.Text("回看终点"));scrub.Minimum=0;scrub.Maximum=1000;scrub.Value=1000;scrub.Width=230;scrub.Name="reviewPosition";seekBar.Controls.Add(scrub);
             scrub.ValueChanged+=delegate{dirty=true;revision++;};SetupLabel(scrubValue,"",BenchUi.Muted);scrubValue.AutoSize=true;seekBar.Controls.Add(scrubValue);plot.Controls.Add(seekBar,0,2);
             var note=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,Margin=Padding.Empty};note.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));note.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             SetupLabel(waveNote,"",BenchUi.Muted);tips.SetToolTip(waveNote,"点击查看当前画面的计算依据与缺数原因。");waveNote.Cursor=Cursors.Hand;waveNote.Click+=delegate{if(frame!=null)MessageBox.Show(this,frame.Result.WaveStatus,"当前计算依据");};note.Controls.Add(waveNote,0,0);full=Btn("回看完整试次",ReviewFull,"reviewFull");full.Padding=Padding.Empty;note.Controls.Add(full,1,0);plot.Controls.Add(note,0,3);
-            var footer=new TableLayoutPanel{ColumnCount=2,Dock=DockStyle.Fill,Margin=Padding.Empty,Padding=new Padding(14,0,14,0),BackColor=Color.FromArgb(225,235,239)};
+            var footer=new TableLayoutPanel{ColumnCount=2,Dock=DockStyle.Fill,Margin=Padding.Empty,Padding=new Padding(14,0,14,0),BackColor=BenchUi.Panel};
             footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));SetupLabel(foot,"",BenchUi.Ink);SetupLabel(clockLabel,"",BenchUi.Muted);clockLabel.AutoSize=true;footer.Controls.Add(foot,0,0);footer.Controls.Add(clockLabel,1,0);shell.Controls.Add(footer,0,2);
             AllowDrop=true;DragEnter+=delegate(object s,DragEventArgs e){if(capturing==null&&!opening&&e.Data.GetDataPresent(DataFormats.FileDrop))e.Effect=DragDropEffects.Copy;};
             DragDrop+=delegate(object s,DragEventArgs e){var a=e.Data.GetData(DataFormats.FileDrop) as string[];if(a!=null&&a.Length==1)OpenRecord(a[0]);};
@@ -79,6 +91,27 @@ namespace WecStudio
             Shown+=delegate{paintClock.Start();if(!String.IsNullOrEmpty(initial))OpenRecord(initial);};
         }
         Button Btn(string text,Action action,string id,bool primary=false){var b=BenchUi.Button(text,()=>{try{action();}catch(Exception e){ShowError(e);}},primary);b.Name=id;return b;}
+        static bool LoadTheme(){try{var line=File.ReadAllLines(ThemePath());return line.Length==0||!line[0].Trim().Equals("light",StringComparison.OrdinalIgnoreCase);}catch{return true;}}
+        static string ThemePath(){return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"WEC Sensor Studio","theme.txt");}
+        void ToggleTheme(){ApplyTheme(!darkTheme);}
+        void ApplyTheme(bool dark){BenchUi.Apply(dark);darkTheme=dark;themeBtn.Text=dark?"浅色模式":"深色模式";
+            try{var p=ThemePath();Directory.CreateDirectory(Path.GetDirectoryName(p));File.WriteAllText(p,dark?"dark":"light");}catch(IOException){}catch(UnauthorizedAccessException){}
+            Recolor(this);scope.BackColor=BenchUi.Wash;scope.Invalidate();}
+        // Repaint by role: read the role from the colour the control wears now, then take that role's colour in the new theme.
+        void Recolor(Control c){var Roles=BenchUi.Roles;Color oldBack=c.BackColor,oldFore=c.ForeColor;string roleBack,roleFore;
+            if(Roles.TryGetValue(oldBack,out roleBack))c.BackColor=RoleColor(roleBack);
+            if(Roles.TryGetValue(oldFore,out roleFore))c.ForeColor=RoleColor(roleFore);
+            var b=c as Button;if(b!=null&&b.FlatStyle==FlatStyle.Flat){bool primary=(string)b.Tag=="primary";b.BackColor=primary?BenchUi.Accent:BenchUi.Raised;b.ForeColor=primary?BenchUi.AccentInk:BenchUi.Ink;
+                b.FlatAppearance.BorderColor=primary?BenchUi.Accent:BenchUi.Rule;
+                b.FlatAppearance.MouseOverBackColor=primary?ControlPaint.Light(BenchUi.Accent,.14f):ControlPaint.Light(BenchUi.Raised,.14f);
+                b.FlatAppearance.MouseDownBackColor=primary?ControlPaint.Dark(BenchUi.Accent,.10f):ControlPaint.Dark(BenchUi.Raised,.10f);}
+            var k=c as ComboBox;if(k!=null){k.BackColor=BenchUi.Panel;k.ForeColor=BenchUi.Ink;}
+            var chk=c as CheckBox;if(chk!=null)chk.ForeColor=chk.Checked?BenchUi.Ink:BenchUi.Muted;
+            var n=c as NumericUpDown;if(n!=null){n.BackColor=BenchUi.Panel;n.ForeColor=BenchUi.Ink;}
+            foreach(Control child in c.Controls)Recolor(child);}
+        static Color RoleColor(string role){switch(role){case "Deep":return BenchUi.Deep;case "Paper":return BenchUi.Paper;case "Wash":return BenchUi.Wash;case "Panel":return BenchUi.Panel;
+            case "Raised":return BenchUi.Raised;case "Rule":return BenchUi.Rule;case "Muted":return BenchUi.Muted;case "Accent":return BenchUi.Accent;case "AccentInk":return BenchUi.AccentInk;
+            case "Measured":return BenchUi.Measured;case "Derived":return BenchUi.Derived;default:return BenchUi.Ink;}}
         void ShowError(Exception e){MessageBox.Show(this,e.Message,"WEC Sensor Studio",MessageBoxButtons.OK,MessageBoxIcon.Information);}
         static Label Section(string text){var l=BenchUi.Text(text,true);l.Font=BenchUi.Heading;l.Margin=new Padding(0,2,0,6);return l;}
         static TableLayoutPanel Pairs(){var t=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=2,Margin=Padding.Empty};t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));return t;}

@@ -37,8 +37,7 @@ namespace WecStudio
         }
         protected override void OnPaint(PaintEventArgs e){base.OnPaint(e);var g=e.Graphics;u=g.DpiX/96f;Geometry();g.SmoothingMode=SmoothingMode.AntiAlias;
             if(frame==null){g.Clear(BenchUi.Paper);float x=Width/2f,y=Height*.43f;
-                using(var outline=new Pen(BenchUi.Accent,2*u)){outline.LineJoin=LineJoin.Round;g.DrawLines(outline,new[]{new PointF(x-62*u,y-6*u),new PointF(x-5*u,y-6*u),new PointF(x-7*u,y+8*u),new PointF(x-46*u,y+8*u),new PointF(x-62*u,y-6*u)});g.DrawLines(outline,new[]{new PointF(x+5*u,y-6*u),new PointF(x+62*u,y-12*u),new PointF(x+49*u,y+5*u),new PointF(x+9*u,y+9*u),new PointF(x+5*u,y-6*u)});g.DrawLine(outline,x-6*u,y-8*u,x+6*u,y-8*u);g.DrawEllipse(outline,x-3*u,y-13*u,6*u,6*u);}
-                using(var water=new Pen(BenchUi.Rule,1.4f*u))g.DrawLine(water,x-75*u,y+17*u,x+75*u,y+17*u);
+                var state=g.Save();g.TranslateTransform(x-22.5f*u,y-19f*u);g.ScaleTransform(u*1.6f,u*1.6f);FloatMark.DrawMonitor(g);g.Restore(state);
                 TextAt(g,"等待试次信号",BenchUi.Heading,BenchUi.Ink,new RectangleF(0,y+32*u,Width,28*u),ContentAlignment.MiddleCenter);
                 TextAt(g,"开始测试可预览转角、扭矩和机械功率，无需连接设备。",BenchUi.Body,BenchUi.Muted,new RectangleF(8*u,y+66*u,Width-16*u,28*u),ContentAlignment.MiddleCenter);return;}
             if(lanes.Count==0){TextAt(g,"在左侧勾选要显示的信号",BenchUi.Body,BenchUi.Muted,new RectangleF(0,0,Width,Height),ContentAlignment.MiddleCenter);return;}

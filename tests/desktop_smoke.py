@@ -99,13 +99,13 @@ def verify_drag(w):
     def drag(x,y,x2,y2):
         G.SendMessage(canvas,C.WM_LBUTTONDOWN,C.MK_LBUTTON,win32api.MAKELONG(x,y));G.SendMessage(canvas,C.WM_MOUSEMOVE,C.MK_LBUTTON,win32api.MAKELONG(x2,y2));
         G.SendMessage(canvas,C.WM_LBUTTONUP,0,win32api.MAKELONG(x2,y2));time.sleep(.10)
-    wash=(240,245,247);x=width//2;y=height//4;x2=int(width*.62)
+    wash=(32,32,35);x=width//2;y=height//4;x2=int(width*.62)
     if pixel(capture(w,None),x,y)!=wash: raise RuntimeError('expected a column divider')
     drag(x,y,x2,y);image=capture(w,None)
     if pixel(image,x,y)==wash or not any(pixel(image,i,y)==wash for i in range(x2-8,x2+9)): raise RuntimeError('column drag did not resize the two plots')
     # Header exchange moves the orange calculated trace into the first (formerly blue) panel.
     drag(42,14,42,height//2+35);after=capture(w,None)
-    def orange(im): return any(pixel(im,ix,iy)==(200,94,48) for ix in range(11,30) for iy in range(12,22))
+    def orange(im): return any(pixel(im,ix,iy)==(217,160,91) for ix in range(11,30) for iy in range(12,22))
     if not orange(after): raise RuntimeError('title drag did not exchange channels')
     drag(42,14,42,height//2+35);drag(x2+2,y,x,y)
 
@@ -118,6 +118,7 @@ def main():
     p=subprocess.Popen([str(args.exe.resolve())]); w=None
     try:
         w=wait(lambda: next((h for h in owned(p.pid) if 'WEC Sensor Studio 1.2' in G.GetWindowText(h)),None),'desktop workbench')
+        if control(w,'深色模式'): click(w,'深色模式')  # force dark so color checks below are deterministic
         click(w,'开始测试')
         wait(lambda: any('模拟测试' in s and '正在记录' in s for s in texts(w)), 'simulated recording')
         wait(lambda: any('rad/m' in s for s in texts(w)), 'valid measured RAO after four cycles',18)
@@ -128,6 +129,16 @@ def main():
         click(w,'恢复显示');wait(lambda: control(w,'暂停显示'),'resume chart')
         # Show enough periods to fill the screen and make the aliased shared-time traces inspectable.
         select_combo(w,'20 s',0);time.sleep(.35);click(w,'暂停显示');wait(lambda: control(w,'恢复显示'),'snapshot hold');time.sleep(.18);capture(w,shot)
+        # Theme toggle: header paper must turn white, then return to dark.
+        cx,cy=G.ClientToScreen(w,(0,0)); wx,wy,_,_=G.GetWindowRect(w)
+        def header_pixel(im): return im.getpixel((cx-wx+70,cy-wy+30))[:3]
+        if header_pixel(capture(w,None))==(255,255,255): raise RuntimeError('expected dark start')
+        click(w,'浅色模式');wait(lambda: control(w,'深色模式'),'light theme applied');time.sleep(.25)
+        light=capture(w,None)
+        if header_pixel(light)!=(255,255,255): raise RuntimeError('light theme did not repaint header')
+        if shot: capture(w,Path(str(shot).replace('.png','-light.png')))
+        click(w,'深色模式');wait(lambda: control(w,'浅色模式'),'dark theme restored');time.sleep(.25)
+        if header_pixel(capture(w,None))==(255,255,255): raise RuntimeError('dark theme did not repaint header')
         print('UI true metrics:', ' | '.join(s for s in texts(w) if s.endswith((' rad/m',' %',' W',' J'))))
         click(w,'结束试次'); wait(lambda: control(w,'回看完整试次'),'durable stop')
         click(w,'回看完整试次');wait(lambda: any('回看' in s and '模拟测试' in s for s in texts(w)),'re-open trial and recognize its provenance')
