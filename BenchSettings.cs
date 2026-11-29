@@ -52,6 +52,7 @@ namespace WecStudio
         internal static Label Text(string value,bool bold=false){return new Label{Text=value,AutoSize=true,Anchor=AnchorStyles.Left,ForeColor=bold?Ink:Muted,Font=bold?Bold:Body,Margin=new Padding(2,4,2,4)};}
         internal static ComboBox List(params string[] labels)
         {
+            // Width follows the widest item, so no label is ever cut to an ellipsis at any font size or DPI.
             var c=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,IntegralHeight=true,Font=Body,BackColor=Panel,ForeColor=Ink,FlatStyle=FlatStyle.Popup,DrawMode=DrawMode.OwnerDrawFixed,ItemHeight=18};
             c.DrawItem+=delegate(object s,DrawItemEventArgs e){
                 // ComboBoxEdit marks the closed field: it shows the selected item and is never drawn as a highlighted row.
@@ -59,10 +60,62 @@ namespace WecStudio
                 int index=e.Index>=0?e.Index:(closed?c.SelectedIndex:-1);
                 using(var b=new SolidBrush(selected?AccentInk:closed?Wash:Panel))e.Graphics.FillRectangle(b,e.Bounds);
                 if(index>=0){var r=new Rectangle(e.Bounds.Left+4,e.Bounds.Top,Math.Max(1,e.Bounds.Width-(closed?17:8)),e.Bounds.Height);
-                    var f=TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix;
+                    var f=TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix;
                     TextRenderer.DrawText(e.Graphics,c.Items[index].ToString(),c.Font,r,selected?Accent:Ink,f);}
                 if(selected)using(var p=new Pen(Accent,2))e.Graphics.DrawLine(p,e.Bounds.Left,e.Bounds.Top+2,e.Bounds.Left,e.Bounds.Bottom-2);};
-            c.Items.AddRange(labels);if(labels.Length>0)c.SelectedIndex=0;return c;
+            c.Items.AddRange(labels);if(labels.Length>0)c.SelectedIndex=0;
+            int widest=0;foreach(var item in c.Items){widest=Math.Max(widest,TextRenderer.MeasureText(item.ToString(),Body,Size.Empty,TextFormatFlags.SingleLine|TextFormatFlags.NoPadding).Width);}
+            c.Width=widest+SystemInformation.VerticalScrollBarWidth+12;   // text + arrow + padding
+            return c;
+        }
+        // A pair of mutually exclusive options shown in full, replacing a drop-down that hid one of them.
+        internal sealed class Segmented : Control
+        {
+            readonly string[] labels;int selected;readonly Font font;int hoverIndex=-1;
+            public event EventHandler SelectedChanged=delegate{};
+            public int Selected{get{return selected;}set{if(value<0||value>=labels.Length||value==selected)return;selected=value;Invalidate();SelectedChanged(this,EventArgs.Empty);}}
+            public Segmented(Font f,params string[] items){labels=items;font=f;SetStyle(ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint|ControlStyles.ResizeRedraw|ControlStyles.Selectable|ControlStyles.SupportsTransparentBackColor,true);
+                Cursor=Cursors.Hand;BackColor=Color.Transparent;TabStop=true;Height=Math.Max(f.Height+10,26);AccessibleName=String.Join(" / ",items);}
+            public override Size MinimumSize{get{return GetPreferredSize(Size.Empty);}}
+            int[] Cols(){var w=new int[labels.Length];for(int i=0;i<labels.Length;i++)w[i]=TextRenderer.MeasureText(labels[i],font,Size.Empty,TextFormatFlags.SingleLine|TextFormatFlags.NoPadding).Width+22;return w;}
+            protected override void OnPaint(PaintEventArgs e){base.OnPaint(e);var g=e.Graphics;var w=Cols();int x=0;
+                using(var bg=new SolidBrush(Panel))using(var on=new SolidBrush(Accent)){for(int i=0;i<labels.Length;i++){
+                    g.FillRectangle(i==selected?on:bg,x,0,w[i],Height);x+=w[i];}}
+                x=0;using(var p=new Pen(Rule)){for(int i=0;i<labels.Length;i++){g.DrawRectangle(p,x,0,w[i]-1,Height-1);x+=w[i];}}
+                x=0;for(int i=0;i<labels.Length;i++){var f=TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPadding;
+                    TextRenderer.DrawText(g,labels[i],font,new Rectangle(x,0,w[i],Height),i==selected?AccentInk:Ink,f);x+=w[i];}
+                if(Focused){int fx=0;for(int i=0;i<selected;i++)fx+=w[i];ControlPaint.DrawFocusRectangle(g,new Rectangle(fx+2,2,w[selected]-4,Height-4),selected==0?Ink:AccentInk,Accent);}}
+            public override Size GetPreferredSize(Size proposed){var w=Cols();return new Size(w.Sum(),Math.Max(font.Height+10,26));}
+            int Hit(int px){var w=Cols();int x=0;for(int i=0;i<w.Length;i++){if(px<x+w[i])return i;x+=w[i];}return -1;}
+            protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);if(e.Button==MouseButtons.Left){Focus();int i=Hit(e.X);if(i>=0)Selected=i;}}
+            protected override bool IsInputKey(Keys k){return k==Keys.Left||k==Keys.Right||k==Keys.Up||k==Keys.Down||base.IsInputKey(k);}
+            protected override void OnKeyDown(KeyEventArgs e){base.OnKeyDown(e);
+                // Arrow keys move the choice; unlike a radio group the focus does not jump away.
+                int step=e.KeyCode==Keys.Left||e.KeyCode==Keys.Up?-1:e.KeyCode==Keys.Right||e.KeyCode==Keys.Down?1:0;
+                if(step==0)return;Selected=(selected+step+labels.Length)%labels.Length;e.Handled=true;e.SuppressKeyPress=true;}
+            protected override void OnGotFocus(EventArgs e){base.OnGotFocus(e);Invalidate();}
+            protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);Invalidate();}
+            protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);hoverIndex=Hit(e.X);}
+            protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hoverIndex=-1;}
+            protected override AccessibleObject CreateAccessibilityInstance(){return new SegmentedAccessible(this,labels);}
+            sealed class SegmentedAccessible:Control.ControlAccessibleObject
+            {
+                readonly Segmented owner;readonly string[] labels;
+                public SegmentedAccessible(Segmented c,string[] l):base(c){owner=c;labels=l;}
+                public override AccessibleRole Role{get{return AccessibleRole.Grouping;}}
+                public override string Name{get{return String.Join(" / ",labels);}}
+                public override int GetChildCount(){return labels.Length;}
+                public override AccessibleObject GetChild(int index){if(index<0||index>=labels.Length)return null;return new OptionAccessible(owner,index,labels[index]);}
+            }
+            sealed class OptionAccessible:AccessibleObject
+            {
+                readonly Segmented owner;readonly int index;readonly string label;
+                public OptionAccessible(Segmented o,int i,string l){owner=o;index=i;label=l;}
+                public override string Name{get{return label;}}
+                public override AccessibleRole Role{get{return AccessibleRole.RadioButton;}}
+                public override AccessibleStates State{get{return owner.Selected==index?AccessibleStates.Checked:AccessibleStates.None;}}
+                public override void DoDefaultAction(){owner.Selected=index;}
+            }
         }
         internal static CheckBox Check(string text,bool check)
         {

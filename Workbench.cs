@@ -15,18 +15,19 @@ namespace WecStudio
 {
     internal sealed class FloatMark : Control
     {
-        internal FloatMark(){Size=new Size(45,38);Margin=new Padding(0,0,8,0);SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.UserPaint,true);}
-        protected override void OnPaint(PaintEventArgs e){base.OnPaint(e);var g=e.Graphics;float s=Math.Min(Width/45f,Height/38f);g.TranslateTransform(0,(Height-38*s)/2f);g.ScaleTransform(s,s);g.SmoothingMode=SmoothingMode.AntiAlias;DrawMonitor(g);}
-        // One drawing routine serves the header mark, the app icon and the empty-chart placeholder.
-        internal static void DrawMonitor(Graphics g)
+        internal FloatMark(){Size=new Size(40,38);Margin=new Padding(0,0,8,0);SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.UserPaint,true);}
+        protected override void OnPaint(PaintEventArgs e){base.OnPaint(e);var g=e.Graphics;float s=Math.Min(Width/34f,Height/34f);g.TranslateTransform((Width-32*s)/2f,(Height-32*s)/2f);g.ScaleTransform(s,s);g.SmoothingMode=SmoothingMode.AntiAlias;DrawMonitor(g,BenchUi.Accent);}
+        // One geometry serves the header mark, the app icon and the empty-chart placeholder: a stepped signal ending in a square sample cursor.
+        internal static void DrawMonitor(Graphics g,Color ink)
         {
-            // A monitor showing the measured (blue) and derived (amber) traces. Coordinates are in a 45x38 design space.
-            using(var screen=new System.Drawing.Drawing2D.GraphicsPath()){float r=2.5f;var box=new RectangleF(4,3,37,25);
-                screen.AddArc(box.Left,box.Top,r*2,r*2,180,90);screen.AddArc(box.Right-r*2,box.Top,r*2,r*2,270,90);screen.AddArc(box.Right-r*2,box.Bottom-r*2,r*2,r*2,0,90);screen.AddArc(box.Left,box.Bottom-r*2,r*2,r*2,90,90);screen.CloseFigure();
-                using(var b=new SolidBrush(BenchUi.Wash))g.FillPath(b,screen);using(var p=new Pen(BenchUi.Accent,2f))g.DrawPath(p,screen);}
-            using(var p=new Pen(BenchUi.Measured,1.6f)){var pts=new List<PointF>();for(float x=9;x<=36;x+=1.1f)pts.Add(new PointF(x,15.5f+3.4f*(float)Math.Sin((x-9)/27*4*Math.PI)));g.DrawLines(p,pts.ToArray());}
-            using(var p=new Pen(BenchUi.Derived,1.6f)){var pts=new List<PointF>();for(float x=9;x<=36;x+=1.1f)pts.Add(new PointF(x,15.5f+2.6f*(float)Math.Sin((x-9)/27*4*Math.PI+1.1f)));g.DrawLines(p,pts.ToArray());}
-            using(var p=new Pen(BenchUi.Accent,2f)){p.LineJoin=System.Drawing.Drawing2D.LineJoin.Round;g.DrawLine(p,21,28,21,32);g.DrawLine(p,17,32,28,32);}
+            // Design space 32x32 on a 4-unit grid. The signal runs low, steps up and holds; the cursor waits one cell past its end.
+            using(var b=new SolidBrush(ink)){
+                g.FillRectangle(b,2,22,4,4);      // start of the low level
+                g.FillRectangle(b,6,18,4,8);      // rising edge
+                g.FillRectangle(b,10,14,4,8);
+                g.FillRectangle(b,14,10,4,8);
+                g.FillRectangle(b,18,6,8,4);      // high level
+                g.FillRectangle(b,26,14,4,4);}    // sample cursor
         }
     }
 
@@ -34,9 +35,11 @@ namespace WecStudio
     {
         readonly ScopeCanvas scope=new ScopeCanvas();readonly System.Windows.Forms.Timer paintClock=new System.Windows.Forms.Timer();
         readonly Label mode=new Label(),waveNote=new Label(),foot=new Label(),clockLabel=new Label();readonly Label[] latest=new Label[5],metrics=new Label[4];
-        readonly ComboBox window=BenchUi.List("6 s","12 s","20 s","40 s","60 s"),layout=BenchUi.List("双列","纵列");
+        readonly ComboBox window=BenchUi.List("6 s","12 s","20 s","40 s","60 s");
+        readonly BenchUi.Segmented layout=new BenchUi.Segmented(BenchUi.Body,"单列","双列"){Selected=1,Name="layout"};
         readonly BenchUi.Seek scrub=new BenchUi.Seek();readonly Label scrubValue=new Label();readonly FlowLayoutPanel seekBar=BenchUi.Row();
-        readonly Button test,hardware,open,stop,pause,export,parameters,reviewParams,full,legacy,themeBtn;
+        readonly Button test,hardware,open,stop,pause,export,parameters,reviewParams,full,legacy,themeBtn,notes;
+        readonly NotesPanel notePanel=new NotesPanel();readonly System.Diagnostics.Stopwatch trialClock=new System.Diagnostics.Stopwatch();
         readonly CheckBox[] checks=new CheckBox[5];readonly ToolTip tips=new ToolTip();readonly int[] windows={6,12,20,40,60};
         BenchHistory history;BenchBinding binding;WaveOptions defaults=new WaveOptions(),opts=new WaveOptions();ScopeFrame frame;
         CancellationTokenSource capturing;SampleSet archiveData;string trialPath,kind="",portText="",outcome="",readError="";string[] busesStatus;
@@ -67,24 +70,27 @@ namespace WecStudio
             for(int i=0;i<4;i++){var l=BenchUi.Text(captions[i]);l.Margin=new Padding(0,6,1,6);metrics[i]=ValueLabel();table.Controls.Add(l,0,i);table.Controls.Add(metrics[i],1,i);tips.SetToolTip(l,hints[i]);tips.SetToolTip(metrics[i],hints[i]);}
             var railActions=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=true,FlowDirection=FlowDirection.TopDown,WrapContents=false,Margin=Padding.Empty};
             parameters=Btn("新试次设置…",Settings,"settings");reviewParams=Btn("当前记录参数…",()=>{if(archiveData!=null)EditArchive();else if(trialPath!=null)OpenRecord(trialPath,true);},"reviewParams");legacy=Btn("离线分析工具…",OfflineTools,"offlineTools");railActions.Controls.Add(parameters);railActions.Controls.Add(reviewParams);railActions.Controls.Add(legacy);rail.Controls.Add(railActions,0,4);
-            var plot=new TableLayoutPanel{ColumnCount=1,RowCount=4,Dock=DockStyle.Fill,Margin=Padding.Empty};
-            plot.RowStyles.Add(new RowStyle(SizeType.Absolute,48));plot.RowStyles.Add(new RowStyle(SizeType.Percent,100));plot.RowStyles.Add(new RowStyle(SizeType.AutoSize));plot.RowStyles.Add(new RowStyle(SizeType.Absolute,32));body.Controls.Add(plot,1,0);
-            var toolbar=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,BackColor=BenchUi.Paper,Margin=new Padding(0,0,0,5),Padding=new Padding(10,0,5,0)};
-            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));plot.Controls.Add(toolbar,0,0);toolbar.Controls.Add(Section("时程曲线"),0,0);
-            var tools=BenchUi.Row();tools.Anchor=AnchorStyles.Right;layout.Width=78;layout.Name="layout";window.Width=78;window.Name="timeWindow";window.SelectedIndex=2;
-            layout.SelectedIndexChanged+=delegate{scope.LayoutMode(layout.SelectedIndex==0);};window.SelectedIndexChanged+=delegate{ChangeWindow();};
-            tools.Controls.Add(BenchUi.Text("排版"));tools.Controls.Add(layout);tools.Controls.Add(BenchUi.Text("窗口"));tools.Controls.Add(window);
-            pause=Btn("暂停显示",ToggleFreeze,"freeze");export=Btn("导出窗口…",Export,"exportWindow");tools.Controls.Add(pause);tools.Controls.Add(export);toolbar.Controls.Add(tools,1,0);
-            scope.Dock=DockStyle.Fill;scope.Margin=Padding.Empty;plot.Controls.Add(scope,0,1);tips.SetToolTip(layout,"拖动曲线标题交换位置；拖动两图间的分隔线调整大小。");tips.SetToolTip(pause,"只冻结屏幕；原始数据仍持续写盘。");
+            var plot=new TableLayoutPanel{ColumnCount=1,RowCount=5,Dock=DockStyle.Fill,Margin=Padding.Empty};
+            plot.RowStyles.Add(new RowStyle(SizeType.AutoSize));plot.RowStyles.Add(new RowStyle(SizeType.Percent,100));plot.RowStyles.Add(new RowStyle(SizeType.AutoSize));plot.RowStyles.Add(new RowStyle(SizeType.AutoSize));plot.RowStyles.Add(new RowStyle(SizeType.Absolute,32));body.Controls.Add(plot,1,0);
+            // Tools flow left to right and wrap onto a second line when the window is narrow, so nothing is ever clipped to fit.
+            var toolbar=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,WrapContents=true,BackColor=BenchUi.Paper,Margin=new Padding(0,0,0,5),Padding=new Padding(10,8,5,8)};
+            var tools=BenchUi.Row();tools.Margin=new Padding(0,3,0,0);window.Name="timeWindow";window.SelectedIndex=2;window.Margin=new Padding(0,4,0,0);layout.Margin=new Padding(0,4,0,0);
+            layout.SelectedChanged+=delegate{scope.LayoutMode(layout.Selected==0);};window.SelectedIndexChanged+=delegate{ChangeWindow();};
+            tools.Controls.Add(Section("时程曲线"));tools.Controls.Add(BenchUi.Text("排版"));tools.Controls.Add(layout);tools.Controls.Add(BenchUi.Text("窗口"));tools.Controls.Add(window);
+            pause=Btn("暂停显示",ToggleFreeze,"freeze");export=Btn("导出中心…",Export,"exportWindow");notes=Btn("实验记录",()=>ToggleNotes(false),"toggleNotes");
+            tools.Controls.Add(pause);tools.Controls.Add(notes);tools.Controls.Add(export);toolbar.Controls.Add(tools);plot.Controls.Add(toolbar,0,0);
+            scope.Dock=DockStyle.Fill;scope.Margin=Padding.Empty;plot.Controls.Add(scope,0,1);tips.SetToolTip(layout,"单列或双列。拖动曲线标题交换位置；拖动两图间的分隔线调整大小。");tips.SetToolTip(pause,"只冻结屏幕；原始数据仍持续写盘。");tips.SetToolTip(notes,"发现问题时按 F8 记下当时时刻，再写字说明 (F8)。");
             seekBar.Controls.Add(BenchUi.Text("回看终点"));scrub.Minimum=0;scrub.Maximum=1000;scrub.Value=1000;scrub.Width=230;scrub.Name="reviewPosition";seekBar.Controls.Add(scrub);
             scrub.ValueChanged+=delegate{dirty=true;revision++;};SetupLabel(scrubValue,"",BenchUi.Muted);scrubValue.AutoSize=true;seekBar.Controls.Add(scrubValue);plot.Controls.Add(seekBar,0,2);
+            notePanel.Name="notesPanel";plot.Controls.Add(notePanel,0,3);
             var note=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,Margin=Padding.Empty};note.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));note.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            SetupLabel(waveNote,"",BenchUi.Muted);tips.SetToolTip(waveNote,"点击查看当前画面的计算依据与缺数原因。");waveNote.Cursor=Cursors.Hand;waveNote.Click+=delegate{if(frame!=null)MessageBox.Show(this,frame.Result.WaveStatus,"当前计算依据");};note.Controls.Add(waveNote,0,0);full=Btn("回看完整试次",ReviewFull,"reviewFull");full.Padding=Padding.Empty;note.Controls.Add(full,1,0);plot.Controls.Add(note,0,3);
+            SetupLabel(waveNote,"",BenchUi.Muted);tips.SetToolTip(waveNote,"点击查看当前画面的计算依据与缺数原因。");waveNote.Cursor=Cursors.Hand;waveNote.Click+=delegate{if(frame!=null)MessageBox.Show(this,frame.Result.WaveStatus,"当前计算依据");};note.Controls.Add(waveNote,0,0);full=Btn("回看完整试次",ReviewFull,"reviewFull");full.Padding=Padding.Empty;note.Controls.Add(full,1,0);plot.Controls.Add(note,0,4);
             var footer=new TableLayoutPanel{ColumnCount=2,Dock=DockStyle.Fill,Margin=Padding.Empty,Padding=new Padding(14,0,14,0),BackColor=BenchUi.Panel};
             footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));SetupLabel(foot,"",BenchUi.Ink);SetupLabel(clockLabel,"",BenchUi.Muted);clockLabel.AutoSize=true;footer.Controls.Add(foot,0,0);footer.Controls.Add(clockLabel,1,0);shell.Controls.Add(footer,0,2);
             AllowDrop=true;DragEnter+=delegate(object s,DragEventArgs e){if(capturing==null&&!opening&&e.Data.GetDataPresent(DataFormats.FileDrop))e.Effect=DragDropEffects.Copy;};
             DragDrop+=delegate(object s,DragEventArgs e){var a=e.Data.GetData(DataFormats.FileDrop) as string[];if(a!=null&&a.Length==1)OpenRecord(a[0]);};
-            KeyDown+=delegate(object s,KeyEventArgs e){if(e.Control&&e.KeyCode==Keys.O&&open.Enabled){PickFile();e.SuppressKeyPress=true;}else if(e.KeyCode==Keys.F6&&pause.Enabled){ToggleFreeze();e.SuppressKeyPress=true;}};
+            KeyDown+=delegate(object s,KeyEventArgs e){if(e.Control&&e.KeyCode==Keys.O&&open.Enabled){PickFile();e.SuppressKeyPress=true;}else if(e.KeyCode==Keys.F6&&pause.Enabled){ToggleFreeze();e.SuppressKeyPress=true;}
+                else if(e.KeyCode==Keys.F8&&notes.Enabled){ToggleNotes(true);notePanel.MarkNow();e.SuppressKeyPress=true;}};
             paintClock.Interval=100;paintClock.Tick+=delegate{RefreshFrame();};FormClosing+=OnClosing;
             FormClosed+=delegate{closing=true;paintClock.Dispose();tips.Dispose();};SetAvailability();ClearValues();foot.Text="开始测试无需硬件，也不会打开任何串口。";
             mode.Name="trialState";foot.Name="trialFile";clockLabel.Name="rowCount";waveNote.Name="waveStatus";scope.Name="scopeCanvas";for(int i=0;i<metrics.Length;i++)metrics[i].Name="metric"+i;
@@ -119,7 +125,8 @@ namespace WecStudio
         static void SetupLabel(Label l,string text,Color c){l.Text=text;l.Dock=DockStyle.Fill;l.TextAlign=ContentAlignment.MiddleLeft;l.AutoEllipsis=true;l.ForeColor=c;l.Margin=Padding.Empty;}
         void ClearValues(){foreach(var l in latest.Concat(metrics))l.Text="—";waveNote.Text="转角、扭矩即可计算功率；波浪指标另需入射波面。";}
         void SetAvailability(){bool run=capturing!=null,arch=archiveData!=null;test.Visible=hardware.Visible=!run;stop.Visible=run;stop.Enabled=run&&!capturing.IsCancellationRequested;
-            test.Enabled=hardware.Enabled=open.Enabled=parameters.Enabled=!run&&!opening;pause.Enabled=run || frozen;pause.Text=frozen?"恢复显示":"暂停显示";export.Enabled=frame!=null&&!opening;
+            test.Enabled=hardware.Enabled=open.Enabled=parameters.Enabled=!run&&!opening;pause.Enabled=run || frozen;pause.Text=frozen?"恢复显示":"暂停显示";export.Enabled=!opening&&(frame!=null||trialPath!=null);
+            notes.Enabled=!opening&&trialPath!=null;notes.Text=notePanel.Visible?"收起记录":"实验记录";
             double first,last,lag;long n=0;if(!run&&!arch&&history!=null)history.Limits(out first,out last,out n,out lag);
             full.Visible=!run&&!arch&&n>0&&trialPath!=null&&File.Exists(trialPath);reviewParams.Visible=arch||full.Visible;reviewParams.Enabled=!opening;seekBar.Visible=arch;legacy.Enabled=!run&&!opening;window.Enabled=!frozen;
             if(arch&&window.Items.Count==windows.Length)window.Items.Add("全试次");else if(!arch&&window.Items.Count>windows.Length){if(window.SelectedIndex==windows.Length)window.SelectedIndex=2;window.Items.RemoveAt(windows.Length);}
@@ -138,6 +145,9 @@ namespace WecStudio
         async void StartRun(string source,string path,string[] names,BenchBinding map,WaveOptions options,int ports,RunSource sourceRun){
             try{TrialFile.CheckNew(path);TrialFile.CheckOptions(options);TrialFile.Save(path,source,names,map,options);}catch(Exception e){ShowError(e);return;}
             InvalidateTrial();archiveData=null;history=new BenchHistory(map,false);binding=map;opts=options;trialPath=path;kind=source;outcome="";portText="";busesStatus=new string[ports];var log=history;
+            trialClock.Restart();notePanel.Close();
+            // A mark reads what has really arrived, never an estimate. Row, second and age come from ONE locked read so they agree with each other.
+            notePanel.MarkReference=()=>{long r;double s,a;log.Mark(out r,out s,out a);return new NotesPanel.Reference{Row=r,Second=s,Since=a};};notePanel.Elapsed=()=>trialClock.Elapsed.TotalSeconds;
             var cts=new CancellationTokenSource();capturing=cts;mode.Text=kind=="test"?"模拟测试 · 正在记录":"实物采集 · 正在记录";foot.Text=Path.GetFileName(path);SetAvailability();
             try{await Task.Run(()=>sourceRun(log.Add,delegate(int i,string s){lock(statusLock){busesStatus[i]=((char)('A'+i))+"："+s;portText=String.Join("   ",busesStatus.Where(x=>x!=null));}},cts.Token));}
             catch(Exception ex){outcome="采集中断："+ex.Message;
@@ -148,8 +158,9 @@ namespace WecStudio
         }
         void StopRun(){if(capturing==null)return;capturing.Cancel();stop.Enabled=false;mode.Text="正在结束 · 等待写盘";}
         void OnClosing(object sender,FormClosingEventArgs e){if(capturing!=null){e.Cancel=true;if(closeAfterStop)return;
-            if(MessageBox.Show(this,"结束当前试次并关闭？已采数据将保存在原始 CSV。","正在记录",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;closeAfterStop=true;StopRun();}else{closing=true;paintClock.Stop();}}
+            if(MessageBox.Show(this,"结束当前试次并关闭？已采数据将保存在原始 CSV。","正在记录",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;closeAfterStop=true;StopRun();}else if(!notePanel.Resolve())e.Cancel=true;else{closing=true;paintClock.Stop();}}
         void ToggleFreeze(){if(frame==null)return;frozen=!frozen;revision++;dirty=true;SetAvailability();}
+        void ToggleNotes(bool focus){if(opening)return;if(notePanel.Visible&&!focus)notePanel.Close();else notePanel.Open(trialPath,e=>ShowError(e));SetAvailability();}
         void ChangeWindow(){dirty=true;revision++;}
         async void RefreshFrame(){if(closing||opening||history==null)return;double first,last,silence;long count;history.Limits(out first,out last,out count,out silence);bool live=capturing!=null,archive=archiveData!=null;
             if(live){string state;lock(statusLock){state=portText;}foot.Text=(frozen?"画面暂停，记录继续":"正在写入 "+(kind=="test"?"模拟 CSV":"原始 CSV"))+"   |   "+(state==""?Path.GetFileName(trialPath):state);tips.SetToolTip(foot,trialPath);
@@ -193,16 +204,24 @@ namespace WecStudio
                     known=false;source="import";m=BenchBinding.Suggest(data.Names);o=new WaveOptions();}
                 if(!known||configure){if(!known)o=TrialFile.Copy(defaults);using(var s=new BenchSettings(data.Names,m,o,false,"回看：确认通道、单位与入射波")){if(s.ShowDialog(this)!=DialogResult.OK)return;m=s.Binding;o=s.Options;}}
                 var h=await Task.Run(()=>BenchHistory.Import(data,m));if(closing)return;InvalidateTrial();archiveData=data;history=h;binding=m;opts=o;kind=source;trialPath=path;outcome="";scrub.Value=1000;
+                trialClock.Reset();notePanel.Close();
+                // A record opened for review shows the notes written at the time; reviewing adds none of its own.
+                notePanel.MarkReference=()=>{long r;double s,a;history.Mark(out r,out s,out a);return new NotesPanel.Reference{Row=r,Second=s,Since=a};};notePanel.Elapsed=()=>trialClock.Elapsed.TotalSeconds;
                 old="回看 · "+(source=="test"?"模拟测试":source=="hardware"?"实物采集":"导入记录");foot.Text=path;tips.SetToolTip(foot,path);
             }catch(Exception e){if(!closing)ShowError(e);}finally{opening=false;if(!closing){mode.Text=old;SetAvailability();}}}
-        void Export(){var f=frame;if(f==null)return;using(var s=new SaveFileDialog{Filter="当前窗口数据|*.csv",DefaultExt="csv",FileName=Path.GetFileNameWithoutExtension(trialPath)+"_window",Title="导出当前画面及指标（新文件）"}){
-            if(s.ShowDialog(this)!=DialogResult.OK)return;string path=s.FileName;if(File.Exists(path)||File.Exists(path+".txt"))throw new IOException("请使用新文件名，原始试次和既有导出不会被覆盖。");
-            f.Export(path);using(var w=new StreamWriter(new FileStream(path+".txt",FileMode.CreateNew,FileAccess.Write,FileShare.Read),new UTF8Encoding(true))){w.WriteLine("WEC Sensor Studio 1.2");w.WriteLine("来源："+kind+"  "+trialPath);w.WriteLine("显示窗口 / s："+TrialFile.Num(f.Start)+" … "+TrialFile.Num(f.End));
-                w.WriteLine("列为换算后的工程量和派生量，空单元格不是零。P = "+(opts.TorqueSign<0?"−":"+")+"τω；单位 rad/s、W、J。");w.WriteLine("最长间隔 / s："+TrialFile.Num(opts.MaxGap));
-                for(int i=0;i<3;i++)w.WriteLine(new[]{"角度","扭矩","波面"}[i]+"原列（从 1 起，不含时间）："+(binding.Columns[i]<0?"未接":(binding.Columns[i]+1).ToString()+"，单位 "+BenchBinding.UnitNames[i][binding.Units[i]]));
-                w.WriteLine("有效配对秒数："+TrialFile.Num(f.Result.ValidSeconds));w.WriteLine("窗口平均机械功率："+WithUnit(f.Result.MeanPower,"W"));w.WriteLine("窗口机械能："+WithUnit(f.Result.Energy,"J"));
-                w.WriteLine("规则入射波确认："+opts.IncidentConfirmed+"；周期 / s："+TrialFile.Num(opts.Period)+"；整周期数："+opts.Cycles+"；水深 / m："+TrialFile.Num(opts.Depth)+"；迎浪宽度 / m："+TrialFile.Num(opts.Width)+"；密度 / kg/m³："+TrialFile.Num(opts.Density));
-                w.WriteLine("角度 RAO："+WithUnit(f.Result.Rao,"rad/m")+"；CWR："+WithUnit(f.Result.Cwr*100,"%"));w.WriteLine(f.Result.WaveStatus);}
-            MessageBox.Show(this,"已保存窗口 CSV 和同名 .txt 指标说明。","导出完成");}}
+        // The export centre works from one locked picture of the trial, so every file of an export describes the same moment.
+        void Export()
+        {
+            if(opening)return;
+            if(trialPath==null){MessageBox.Show(this,"请先开始一个试次，或打开一条记录。","导出中心");return;}
+            if(!notePanel.Resolve())return;                                     // a half-written note is never silently dropped
+            var f=frame;var b=binding;var o=TrialFile.Copy(opts);var notesNow=notePanel.Notes.ToList();
+            bool whole=archiveData!=null&&window.SelectedIndex==windows.Length;
+            double from=0,to=0;if(f!=null){from=f.Start;to=f.End;}else if(history!=null){double s,l,sg;long n;history.Limits(out s,out l,out n,out sg);from=s;to=l;}
+            var source=new ExportSource{TrialPath=trialPath,Kind=kind,Recording=capturing!=null,HasFrame=f!=null,WholeRecord=whole,Frame=f,Binding=b,Options=o,Notes=notesNow,
+                NoteFrom=whole?double.NegativeInfinity:from,NoteTo=whole?double.PositiveInfinity:to,
+                Picture=f==null?null:(Func<Bitmap>)(()=>{scope.Refresh();using(var bmp=new Bitmap(scope.Width,scope.Height)){scope.DrawToBitmap(bmp,new Rectangle(Point.Empty,bmp.Size));return bmp.Clone() as Bitmap;}})};
+            using(var d=new ExportDialog(source))d.ShowDialog(this);
+        }
     }
 }

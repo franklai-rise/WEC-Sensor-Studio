@@ -6,6 +6,7 @@
 *.tdms
 *.settings.txt
 *.wec.xml
+*.notes.xml
 *.log
 TestRuns/
 recordings/

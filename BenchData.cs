@@ -48,7 +48,7 @@ namespace WecStudio
         internal static string Meta(string csv) { return csv+".wec.xml"; }
         internal static void CheckNew(string csv)
         {
-            if(File.Exists(csv)||File.Exists(Meta(csv))||File.Exists(csv+".settings.txt")) throw new IOException("试次或它的参数文件已经存在，请换一个新文件名。");
+            if(File.Exists(csv)||File.Exists(Meta(csv))||File.Exists(csv+".settings.txt")||File.Exists(TrialNotes.PathFor(csv))) throw new IOException("试次或它的参数文件已经存在，请换一个新文件名。");
         }
         internal static string Num(double x) { return x.ToString("R",Inv); }
         internal static void Save(string path,string source,string[] names,BenchBinding b,WaveOptions o)
@@ -120,6 +120,9 @@ namespace WecStudio
         }
         internal void Limits(out double start,out double last,out long total,out double silence)
         {lock(gate){start=first;last=end;total=count;silence=count==0?0:(Stopwatch.GetTimestamp()-lastClock)/(double)Stopwatch.Frequency;}}
+        // What the workbench had accepted at this instant. Read under the same lock as the writers, so row, second and age agree with each other.
+        internal void Mark(out long row,out double second,out double since)
+        {lock(gate){row=count;second=count==0?double.NaN:end;since=count==0?double.NaN:(Stopwatch.GetTimestamp()-lastClock)/(double)Stopwatch.Frequency;}}
         static int Lower(List<WavePoint> a,double t){int l=0,r=a.Count;while(l<r){int m=l+(r-l)/2;if(a[m].T<t)l=m+1;else r=m;}return l;}
         static int Upper(List<WavePoint> a,double t){int l=0,r=a.Count;while(l<r){int m=l+(r-l)/2;if(a[m].T<=t)l=m+1;else r=m;}return l;}
         internal WavePoint[][] Slice(double a,double b)

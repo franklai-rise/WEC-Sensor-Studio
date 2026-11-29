@@ -74,6 +74,31 @@ def capture(w, path):
         dst.SelectObject(prev); G.DeleteObject(bmp.GetHandle()); dst.DeleteDC(); src.DeleteDC(); G.ReleaseDC(w, hdc)
 
 
+def segmented_click(w, label, index, count=2):
+    # The 单列/双列 selector is one custom-painted control with no window text; it sits right of its label.
+    lab = wait(lambda: control(w, label), label)
+    l, t, r, b = G.GetWindowRect(lab); y = (t + b) // 2; x = r + 26
+    target = next((h for h in children(w) if (lambda R: R[0] <= x < R[2] and R[1] <= y < R[3])(G.GetWindowRect(h)) and h != lab), None)
+    if target is None: raise RuntimeError('segmented selector missing next to ' + label)
+    tl, tt, tr, tb = G.GetWindowRect(target); sx = tl + int((tr - tl) * (index + 0.5) // count); sy = (tt + tb) // 2
+    G.SendMessage(target, C.WM_LBUTTONDOWN, C.MK_LBUTTON, win32api.MAKELONG(sx - tl, sy - tt))
+    G.SendMessage(target, C.WM_LBUTTONUP, 0, win32api.MAKELONG(sx - tl, sy - tt)); time.sleep(.12)
+
+
+def listbox_first(w):
+    h = wait(lambda: next((c for c in children(w) if 'LISTBOX' in G.GetClassName(c).upper()), None), 'note list')
+    n = G.SendMessage(h, C.LB_GETCOUNT, 0, 0)
+    if n <= 0: return ''
+    buf = ctypes.create_unicode_buffer(256)
+    ctypes.windll.user32.SendMessageW(h, C.LB_GETTEXT, 0, ctypes.byref(buf))
+    return buf.value
+
+
+def type_text(w, text):
+    h = wait(lambda: next((c for c in children(w) if 'EDIT' in G.GetClassName(c).upper()), None), 'note editor')
+    G.SendMessage(h, C.WM_SETTEXT, 0, text)
+
+
 def select_combo(w, current, index):
     # Send the ordinary selection notification to the parent after selecting its actual native control.
     for h in children(w):
@@ -125,7 +150,11 @@ def main():
         click(w,'暂停显示');wait(lambda: control(w,'恢复显示'),'frozen chart')
         rows=lambda: next((s for s in texts(w) if ' 行 ' in s),'')
         a=rows();wait(lambda: rows() and a!=rows(),'CSV recording continues behind frozen view')
-        select_combo(w,'双列',1);click(w,'波面高程');select_combo(w,'纵列',0);click(w,'波面高程');time.sleep(.15);verify_drag(w)
+        segmented_click(w,'排版',1);click(w,'波面高程');segmented_click(w,'排版',0);click(w,'波面高程');time.sleep(.15);segmented_click(w,'排版',1);verify_drag(w)
+        # Hand-written notes: mark the moment first, type later, and keep the reference after more samples arrive.
+        click(w,'实验记录');wait(lambda: control(w,'记下此刻 (F8)'),'notes panel open')
+        click(w,'记下此刻 (F8)');type_text(w,'编码器接头有松动');click(w,'保存 (Ctrl+Enter)')
+        wait(lambda: '接头有松动' in listbox_first(w), 'note appears in the log')
         click(w,'恢复显示');wait(lambda: control(w,'暂停显示'),'resume chart')
         # Show enough periods to fill the screen and make the aliased shared-time traces inspectable.
         select_combo(w,'20 s',0);time.sleep(.35);click(w,'暂停显示');wait(lambda: control(w,'恢复显示'),'snapshot hold');time.sleep(.18);capture(w,shot)
